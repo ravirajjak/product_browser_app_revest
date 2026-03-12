@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<resources>
+    <string name="app_name">Product Browser</string>
+    <string name="search_placeholder">Search products...</string>
+    <string name="no_products_found">No products found</string>
+    <string name="product_details">Product Details</string>
+    <string name="back">Back</string>
+    <string name="brand_label">Brand: %s</string>
+    <string name="description_header">Description</string>
+    <string name="category_label">Category: %s</string>
+    <string name="price_format">$%s</string>
+</resources>
