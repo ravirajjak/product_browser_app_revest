@@ -7,6 +7,7 @@ import io.ktor.client.request.parameter
 
 interface ProductApi {
     suspend fun getProducts(): ProductResponse
+    suspend fun getProduct(id: Int): ProductDto
     suspend fun searchProducts(query: String): ProductResponse
     suspend fun getCategories(): List<String>
     suspend fun getProductsByCategory(category: String): ProductResponse
@@ -21,6 +22,10 @@ class KtorProductApi(private val client: HttpClient) : ProductApi {
         return client.get(BASE_URL).body()
     }
 
+    override suspend fun getProduct(id: Int): ProductDto {
+        return client.get("$BASE_URL/$id").body()
+    }
+
     override suspend fun searchProducts(query: String): ProductResponse {
         return client.get("$BASE_URL/search") {
             parameter("q", query)
@@ -28,7 +33,7 @@ class KtorProductApi(private val client: HttpClient) : ProductApi {
     }
 
     override suspend fun getCategories(): List<String> {
-        return client.get("$BASE_URL/category-list").body()
+        return client.get("https://dummyjson.com/products/category-list").body()
     }
 
     override suspend fun getProductsByCategory(category: String): ProductResponse {

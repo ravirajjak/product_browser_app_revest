@@ -2,9 +2,7 @@ package com.jetbrains.kmpapp.data
 
 import com.jetbrains.kmpapp.domain.model.Product
 import com.jetbrains.kmpapp.domain.repository.ProductRepository
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 class ProductRepositoryImpl(private val api: ProductApi) : ProductRepository {
     private val _products = MutableStateFlow<List<Product>>(emptyList())
@@ -21,8 +19,11 @@ class ProductRepositoryImpl(private val api: ProductApi) : ProductRepository {
     }
 
     override suspend fun getProductById(id: Int): Product? {
-        // In a real app, we might fetch from API if not in cache
-        return _products.value.find { it.id == id }
+        return _products.value.find { it.id == id } ?: try {
+            api.getProduct(id).toDomain()
+        } catch (e: Exception) {
+            null
+        }
     }
 
     override suspend fun getCategories(): List<String> {

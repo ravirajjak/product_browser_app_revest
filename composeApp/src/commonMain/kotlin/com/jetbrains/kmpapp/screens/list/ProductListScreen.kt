@@ -9,9 +9,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +36,7 @@ fun ProductListScreen(
     var showSortMenu by remember { mutableStateOf(false) }
 
     Scaffold(
+        modifier = Modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
                 title = { Text("Product Browser") },
@@ -45,81 +48,103 @@ fun ProductListScreen(
                         expanded = showSortMenu,
                         onDismissRequest = { showSortMenu = false }
                     ) {
-                        DropdownMenuItem(
-                            text = { Text("Default") },
-                            onClick = {
-                                viewModel.sortProducts(SortOption.DEFAULT)
-                                showSortMenu = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Price: Low to High") },
-                            onClick = {
-                                viewModel.sortProducts(SortOption.PRICE_LOW_HIGH)
-                                showSortMenu = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Price: High to Low") },
-                            onClick = {
-                                viewModel.sortProducts(SortOption.PRICE_HIGH_LOW)
-                                showSortMenu = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Rating: High to Low") },
-                            onClick = {
-                                viewModel.sortProducts(SortOption.RATING_HIGH_LOW)
-                                showSortMenu = false
-                            }
-                        )
+                        SortOption.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        option.name.replace("_", " ").lowercase().capitalize()
+                                    )
+                                },
+                                onClick = {
+                                    viewModel.sortProducts(option)
+                                    showSortMenu = false
+                                }
+                            )
+                        }
                     }
                 }
             )
         }
     ) { paddingValues ->
-        Column(modifier = Modifier.padding(paddingValues).fillMaxSize()) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = {
-                    searchQuery = it
-                    viewModel.searchProducts(it)
-                },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                placeholder = { Text("Search products...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium
-            )
-
+        // This Box ensures everything inside is centered if it doesn't fill the size
+        Box(
+            modifier = Modifier
+                .padding(paddingValues)
+                .fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
             when (val state = uiState) {
-                is ProductListUiState.Success -> {
-                    CategoryTabs(
-                        categories = state.categories,
-                        selectedCategory = state.selectedCategory,
-                        onCategorySelected = { viewModel.filterByCategory(it) }
-                    )
+                is ProductListUiState.Loading -> {
+                    CircularProgressIndicator()
                 }
-                else -> {}
-            }
 
-            Box(modifier = Modifier.weight(1f)) {
-                when (val state = uiState) {
-                    is ProductListUiState.Loading -> {
-                        CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                    }
-                    is ProductListUiState.Success -> {
-                        ProductGrid(
-                            products = state.products,
-                            onProductClick = navigateToDetails,
-                        )
-                    }
-                    is ProductListUiState.Error -> {
+                is ProductListUiState.Error -> {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(16.dp)
+                    ) {
                         Text(
                             text = state.message,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.align(Alignment.Center).padding(16.dp)
+                            color = MaterialTheme.colorScheme.error
                         )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Button(onClick = { viewModel.refresh() }) {
+                            Text("Retry")
+                        }
+                    }
+                }
+
+                is ProductListUiState.Success -> {
+                    // Success content fills the Box
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = {
+                                searchQuery = it
+                                viewModel.searchProducts(it)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            placeholder = { Text("Search products...") },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = {
+                                        searchQuery = ""
+                                        viewModel.searchProducts("")
+                                    }) {
+                                        Icon(
+                                            Icons.Default.Clear,
+                                            contentDescription = "Clear search"
+                                        )
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = MaterialTheme.shapes.medium
+                        )
+
+                        CategoryTabs(
+                            categories = state.categories,
+                            selectedCategory = state.selectedCategory,
+                            onCategorySelected = {
+                                viewModel.filterByCategory(it)
+                                if (it != null) searchQuery = ""
+                            }
+                        )
+
+                        PullToRefreshBox(
+                            isRefreshing = state.isRefreshing,
+                            onRefresh = { viewModel.refresh() },
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            ProductGrid(
+                                products = state.products,
+                                onProductClick = navigateToDetails,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
             }
@@ -134,6 +159,7 @@ private fun CategoryTabs(
     onCategorySelected: (String?) -> Unit
 ) {
     LazyRow(
+        modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -148,7 +174,7 @@ private fun CategoryTabs(
             FilterChip(
                 selected = selectedCategory == category,
                 onClick = { onCategorySelected(category) },
-                label = { Text(category.replaceFirstChar { it.uppercase() }) }
+                label = { Text(category.replace("-", " ").replaceFirstChar { it.uppercase() }) }
             )
         }
     }
@@ -161,13 +187,13 @@ private fun ProductGrid(
     modifier: Modifier = Modifier,
 ) {
     if (products.isEmpty()) {
-        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Text("No products found")
         }
     } else {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(160.dp),
-            modifier = modifier.fillMaxSize(),
+            modifier = modifier,
             contentPadding = PaddingValues(8.dp),
         ) {
             items(products, key = { it.id }) { product ->
@@ -207,14 +233,19 @@ private fun ProductItem(
                 Text(
                     text = product.title,
                     style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1
+                    maxLines = 2,
+                    minLines = 2
                 )
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "$${product.price}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
             }
         }
     }
 }
+
+private fun String.capitalize() =
+    this.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }

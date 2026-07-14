@@ -6,9 +6,8 @@ import com.jetbrains.kmpapp.domain.model.Product
 import com.jetbrains.kmpapp.domain.repository.ProductRepository
 import com.jetbrains.kmpapp.domain.usecase.GetProductsUseCase
 import com.jetbrains.kmpapp.domain.usecase.SearchProductsUseCase
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
 enum class SortOption {
@@ -21,7 +20,8 @@ sealed interface ProductListUiState {
         val products: List<Product>,
         val categories: List<String> = emptyList(),
         val selectedCategory: String? = null,
-        val sortOption: SortOption = SortOption.DEFAULT
+        val sortOption: SortOption = SortOption.DEFAULT,
+        val isRefreshing: Boolean = false
     ) : ProductListUiState
     data class Error(val message: String) : ProductListUiState
 }
@@ -35,68 +35,91 @@ class ProductListViewModel(
     private val _uiState = MutableStateFlow<ProductListUiState>(ProductListUiState.Loading)
     val uiState: StateFlow<ProductListUiState> = _uiState.asStateFlow()
 
+    private val _searchQuery = MutableStateFlow("")
+    private val _selectedCategory = MutableStateFlow<String?>(null)
+    private val _sortOption = MutableStateFlow(SortOption.DEFAULT)
+    
     private var allCategories = emptyList<String>()
-    private var originalProducts = emptyList<Product>()
 
     init {
-        loadInitialData()
+        viewModelScope.launch {
+            try {
+                allCategories = repository.getCategories()
+            } catch (e: Exception) {
+                // Silently fail category loading, UI will show empty list
+            }
+            observeFilters()
+        }
     }
 
-    private fun loadInitialData() {
-        viewModelScope.launch {
+    @OptIn(FlowPreview::class)
+    private fun observeFilters() {
+        combine(
+            _searchQuery.debounce(300),
+            _selectedCategory,
+            _sortOption
+        ) { query, category, sort ->
+            Triple(query, category, sort)
+        }.onEach { (query, category, sort) ->
+            loadProducts(query, category, sort)
+        }.launchIn(viewModelScope)
+    }
+
+    private suspend fun loadProducts(query: String, category: String?, sort: SortOption) {
+        val currentState = _uiState.value
+        if (currentState is ProductListUiState.Success) {
+            _uiState.value = currentState.copy(isRefreshing = true)
+        } else {
             _uiState.value = ProductListUiState.Loading
-            try {
-                originalProducts = getProductsUseCase()
-                allCategories = repository.getCategories()
-                _uiState.value = ProductListUiState.Success(originalProducts, allCategories)
-            } catch (e: Exception) {
-                _uiState.value = ProductListUiState.Error(e.message ?: "Unknown error")
+        }
+
+        try {
+            val products = when {
+                query.isNotBlank() -> searchProductsUseCase(query)
+                category != null -> repository.getProductsByCategory(category)
+                else -> getProductsUseCase()
             }
+            
+            val sortedList = when (sort) {
+                SortOption.DEFAULT -> products
+                SortOption.PRICE_LOW_HIGH -> products.sortedBy { it.price }
+                SortOption.PRICE_HIGH_LOW -> products.sortedByDescending { it.price }
+                SortOption.RATING_HIGH_LOW -> products.sortedByDescending { it.rating }
+            }
+
+            _uiState.value = ProductListUiState.Success(
+                products = sortedList,
+                categories = allCategories,
+                selectedCategory = category,
+                sortOption = sort,
+                isRefreshing = false
+            )
+        } catch (e: Exception) {
+            _uiState.value = ProductListUiState.Error(e.message ?: "Unknown error occurred")
         }
     }
 
     fun searchProducts(query: String) {
-        if (query.isBlank()) {
-            loadInitialData()
-            return
-        }
-        viewModelScope.launch {
-            _uiState.value = ProductListUiState.Loading
-            try {
-                originalProducts = searchProductsUseCase(query)
-                _uiState.value = ProductListUiState.Success(originalProducts, allCategories)
-            } catch (e: Exception) {
-                _uiState.value = ProductListUiState.Error(e.message ?: "Unknown error")
-            }
+        _searchQuery.value = query
+        if (query.isNotBlank()) {
+            _selectedCategory.value = null
         }
     }
 
     fun filterByCategory(category: String?) {
-        viewModelScope.launch {
-            _uiState.value = ProductListUiState.Loading
-            try {
-                originalProducts = if (category == null) {
-                    getProductsUseCase()
-                } else {
-                    repository.getProductsByCategory(category)
-                }
-                _uiState.value = ProductListUiState.Success(originalProducts, allCategories, category)
-            } catch (e: Exception) {
-                _uiState.value = ProductListUiState.Error(e.message ?: "Unknown error")
-            }
+        _selectedCategory.value = category
+        if (category != null) {
+            _searchQuery.value = ""
         }
     }
 
     fun sortProducts(option: SortOption) {
-        val currentState = _uiState.value
-        if (currentState is ProductListUiState.Success) {
-            val sortedList = when (option) {
-                SortOption.DEFAULT -> originalProducts
-                SortOption.PRICE_LOW_HIGH -> currentState.products.sortedBy { it.price }
-                SortOption.PRICE_HIGH_LOW -> currentState.products.sortedByDescending { it.price }
-                SortOption.RATING_HIGH_LOW -> currentState.products.sortedByDescending { it.rating }
-            }
-            _uiState.value = currentState.copy(products = sortedList, sortOption = option)
+        _sortOption.value = option
+    }
+
+    fun refresh() {
+        viewModelScope.launch {
+            loadProducts(_searchQuery.value, _selectedCategory.value, _sortOption.value)
         }
     }
 }

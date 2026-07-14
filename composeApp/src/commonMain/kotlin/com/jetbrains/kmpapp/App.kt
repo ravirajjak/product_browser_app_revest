@@ -1,11 +1,13 @@
 package com.jetbrains.kmpapp
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -27,10 +29,14 @@ fun App() {
     MaterialTheme(
         colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
     ) {
-        Surface {
+        Surface(modifier = Modifier.fillMaxSize()) {
             KoinContext {
                 val navController: NavHostController = rememberNavController()
-                NavHost(navController = navController, startDestination = ListDestination) {
+                NavHost(
+                    navController = navController, 
+                    startDestination = ListDestination,
+                    modifier = Modifier.fillMaxSize()
+                ) {
                     composable<ListDestination> {
                         ProductListScreen(navigateToDetails = { productId ->
                             navController.navigate(DetailDestination(productId))
